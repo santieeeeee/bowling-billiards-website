@@ -348,3 +348,20 @@ class BookingCollection extends Collection {
     return result;
   }
 }
+class UserCollection extends Collection {
+  get _schema() { return USER_SCHEMA; }
+
+  _checkRules(candidate) {
+    const duplicate = this._objs.some(u =>
+      u.id !== candidate.id && _digits(u.phone) === _digits(candidate.phone));
+    if (duplicate) return this._fail('Пользователь с таким телефоном уже зарегистрирован.');
+    return true;
+  }
+
+  findByPhone(phone) {
+    const d = _digits(phone);
+    if (!d) return null;
+    const user = this._objs.find(u => _digits(u.phone) === d);
+    return user ? this._clone(user) : null;
+  }
+}
