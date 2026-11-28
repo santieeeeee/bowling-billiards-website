@@ -271,3 +271,80 @@ class Collection {
     return String((nums.length ? Math.max(...nums) : 0) + 1);
   }
 }
+
+class BookingCollection extends Collection {
+  get _schema() { return BOOKING_SCHEMA; }
+
+  _load(objs) {
+    this._enforceLeadTime = false;
+    this.addAll(objs);
+    this._enforceLeadTime = true;
+  }
+
+
+  _slotCount(hall, game, startAt, ignoreId) {
+    return this._objs.filter(o =>
+      o.status === 'active' &&
+      o.id !== ignoreId &&
+      o.hall === hall &&
+      o.game === game &&
+      Math.abs(o.startAt - startAt) < SLOT_MS
+    ).length;
+  }
+
+
+  isSlotFree(hall, game, startAt, ignoreId = null) {
+    const h = HALLS.find(x => x.address === hall);
+    if (!h || !h.capacity[game] || !_isDate(startAt)) return false;
+    return this._slotCount(hall, game, startAt, ignoreId) < h.capacity[game];
+  }
+
+  _checkRules(candidate, current) {
+    const timeChanged = !current || candidate.startAt.getTime() !== current.startAt.getTime();
+
+    if (this._enforceLeadTime !== false && timeChanged &&
+        candidate.startAt.getTime() < Date.now() + LEAD_TIME_MS) {
+      return this._fail('Бронировать можно только на время не ранее чем через 1 час от текущего.');
+    }
+
+    if (candidate.status === 'active') {
+      const slotChanged = !current || timeChanged || current.status !== 'active' ||
+                          candidate.hall !== current.hall || candidate.game !== current.game;
+      if (slotChanged && !this.isSlotFree(candidate.hall, candidate.game, candidate.startAt, candidate.id)) {
+        return this._fail('Выбранное время уже занято. Выберите другое время.');
+      }
+    }
+    return true;
+  }
+
+  getFreeSlots({ game = '', hall = '', date = new Date(), sortBy = 'time' } = {}) {
+    const day = this._toDate(date);
+    if (Number.isNaN(day.getTime())) { this._fail('Некорректная дата.'); return []; }
+
+    const earliest = Date.now() + LEAD_TIME_MS;
+    const result = [];
+
+    for (const h of HALLS) {
+      if (hall && h.address !== hall) continue;
+      for (const g of GAMES) {
+        if (game && g !== game) continue;
+        for (let hour = WORK_HOURS.from; hour <= WORK_HOURS.to; hour++) {
+          const start = new Date(day.getFullYear(), day.getMonth(), day.getDate(), hour, 0, 0);
+          if (start.getTime() < earliest) continue;
+          const free = h.capacity[g] - this._slotCount(h.address, g, start, null);
+          if (free > 0) {
+            result.push({ hall: h.address, game: g, startAt: start, free, capacity: h.capacity[g] });
+          }
+        }
+      }
+    }
+
+    const byHall = (a, b) => a.hall.localeCompare(b.hall, 'ru');
+    const byGame = (a, b) => a.game.localeCompare(b.game, 'ru');
+    const byTime = (a, b) => a.startAt - b.startAt;
+    result.sort(sortBy === 'hall'
+      ? (a, b) => byHall(a, b) || byTime(a, b) || byGame(a, b)
+      : (a, b) => byTime(a, b) || byHall(a, b) || byGame(a, b));
+    return result;
+  }
+}
