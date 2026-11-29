@@ -13,11 +13,12 @@
   <nav aria-label="Главное меню">
     <ul>
       <li><a href="#search">Свободное время</a></li>
-      <li><a href="#booking">Забронировать</a></li>
-      <li><a href="#my-bookings">Мои брони</a></li>
-      <li><a href="#admin-phone">Администрирование</a></li>
+      <li data-requires="user"><a href="#booking">Забронировать</a></li>
+      <li data-requires="user"><a href="#my-bookings">Мои брони</a></li>
+      <li data-requires="admin"><a href="#admin-phone">Администрирование</a></li>
     </ul>
   </nav>
+  <p id="user-info"></p>
   <p class="note">Меню: каждая ссылка открывает соответствующий экран.</p>
 </header>
 
@@ -30,34 +31,38 @@
   <!-- Главная форма -->
   <section id="home" class="screen" aria-labelledby="t-home">
     <h2 id="t-home">Главная</h2>
-    <p class="note">Пустая основная часть: здесь будет приветствие и ближайшие брони.</p>
-    <p><a href="#search">Посмотреть свободное время</a> · <a href="#booking">Забронировать</a></p>
+    <p id="home-greeting"></p>
+    <p id="home-upcoming-title"></p>
+    <ul id="home-upcoming"></ul>
+    <p><a href="#search">Посмотреть свободное время</a> · <a href="#booking" data-requires="user">Забронировать</a></p>
   </section>
 
-  <!-- Добавление -->
+  <!-- Добавление / редактирование -->
   <section id="booking" class="screen" aria-labelledby="t-booking">
     <h2 id="t-booking">Новая бронь</h2>
-    <form>
+    <p class="note" data-requires="guest">Чтобы забронировать время, войдите в систему.</p>
+    <form id="booking-form" data-requires="user">
       <p>
         <label>Вид игры
-          <select name="game"><option>Боулинг</option><option>Бильярд</option></select>
+          <select name="game"></select>
         </label>
       </p>
       <p>
         <label>Зал (адрес)
-          <select name="hall"><option>ул. Бобруйская, 9</option><option>пр-т Победителей, 10</option></select>
+          <select name="hall"></select>
         </label>
       </p>
       <p><label>Дата <input type="date" name="date" required></label></p>
       <p><label>Время <input type="time" name="time" required></label></p>
       <p class="note">Доступно время не ранее чем через 1 час от текущего.</p>
       <p><label>Количество человек <input type="number" name="people" min="1" max="12" value="2"></label></p>
+      <p><label>Комментарий <input type="text" name="description" maxlength="199" placeholder="Например: день рождения"></label></p>
       <fieldset>
         <legend>Дополнительно</legend>
         <p><label><input type="checkbox" name="table"> Заказать столик</label></p>
         <p><label><input type="checkbox" name="drinks"> Напитки</label></p>
       </fieldset>
-      <p><button type="submit">Забронировать</button> <a href="#my-bookings">Отмена</a></p>
+      <p><button type="submit" id="booking-submit">Забронировать</button> <a href="#my-bookings">Отмена</a></p>
     </form>
     <p class="note">«Забронировать» ведёт в <a href="#my-bookings">Мои брони</a>; если время занято — на <a href="#error">экран ошибки</a>.</p>
   </section>
@@ -65,97 +70,91 @@
   <!-- Просмотр, редактирование, удаление -->
   <section id="my-bookings" class="screen" aria-labelledby="t-my">
     <h2 id="t-my">Мои брони</h2>
-    <form class="toolbar">
-      <label>Сортировка
-        <select><option>По дате (сначала ближайшие)</option><option>По дате (сначала поздние)</option></select>
-      </label>
-      <label>Статус
-        <select><option>Все</option><option>Активные</option><option>Отменённые</option></select>
-      </label>
-      <button type="submit">Применить</button>
-    </form>
-    <ul class="list">
-      <li>
-        <p><strong>Боулинг</strong>, ул. Бобруйская, 9 — 15.11, 19:00, 4 чел.</p>
-        <p class="actions"><a href="#booking">Изменить</a> <a href="#cancel">Отменить</a></p>
-      </li>
-      <li>
-        <p><strong>Бильярд</strong>, пр-т Победителей, 10 — 20.11, 18:00, 2 чел.</p>
-        <p class="actions"><a href="#booking">Изменить</a> <a href="#cancel">Отменить</a></p>
-      </li>
-    </ul>
-    <p><button type="button">Загрузить ещё</button></p>
+    <p class="note" data-requires="guest">Чтобы увидеть свои брони, войдите в систему.</p>
+    <div data-requires="user">
+      <form class="toolbar" id="my-toolbar">
+        <label>Сортировка
+          <select name="sortOrder"><option value="asc">По дате (сначала ближайшие)</option><option value="desc">По дате (сначала поздние)</option></select>
+        </label>
+        <label>Статус
+          <select name="status"><option value="">Все</option><option value="active">Активные</option><option value="cancelled">Отменённые</option></select>
+        </label>
+        <button type="submit">Применить</button>
+      </form>
+      <ul class="list" id="my-bookings-list"></ul>
+      <p><button type="button" id="my-more">Загрузить ещё</button></p>
+    </div>
     <p class="note">«Загрузить ещё» добавляет следующие брони в список выше. «Изменить» открывает <a href="#booking">форму брони</a>, «Отменить» — <a href="#cancel">подтверждение</a>.</p>
   </section>
 
-  <!-- Удаление (подтверждение) -->
+  <!-- Отмена (подтверждение) -->
   <section id="cancel" class="screen" aria-labelledby="t-cancel">
     <h2 id="t-cancel">Отмена брони</h2>
-    <p>Отменить бронь «Боулинг, 15.11, 19:00»?</p>
-    <p><button type="button">Да, отменить</button> <a href="#my-bookings">Нет, оставить</a></p>
-    <p class="note">После подтверждения бронь удаляется и открывается список <a href="#my-bookings">Мои брони</a>.</p>
+    <p id="cancel-text">Выберите бронь в списке «Мои брони».</p>
+    <p><button type="button" id="cancel-confirm">Да, отменить</button> <a href="#my-bookings">Нет, оставить</a></p>
+    <p class="note">После подтверждения бронь отменяется и открывается список <a href="#my-bookings">Мои брони</a>.</p>
   </section>
 
   <!-- Поиск / просмотр -->
   <section id="search" class="screen" aria-labelledby="t-search">
     <h2 id="t-search">Свободное время</h2>
-    <form class="toolbar" role="search">
-      <label>Вид игры <select><option>Любой</option><option>Боулинг</option><option>Бильярд</option></select></label>
-      <label>Зал <select><option>Любой</option><option>ул. Бобруйская, 9</option></select></label>
-      <label>Дата <input type="date"></label>
-      <label>Сортировка <select><option>По времени</option><option>По залу</option></select></label>
+    <form class="toolbar" role="search" id="slots-toolbar">
+      <label>Вид игры <select id="slot-game"></select></label>
+      <label>Зал <select id="slot-hall"></select></label>
+      <label>Дата <input type="date" id="slot-date"></label>
+      <label>Сортировка <select id="slot-sort"><option value="time">По времени</option><option value="hall">По залу</option></select></label>
       <button type="submit">Найти</button>
     </form>
-    <ul class="list">
-      <li><p>Дорожка 3, ул. Бобруйская, 9 — 18:00–19:00 <a href="#booking">Забронировать</a></p></li>
-      <li><p>Стол 2, пр-т Победителей, 10 — 19:00–20:00 <a href="#booking">Забронировать</a></p></li>
-    </ul>
-    <p><button type="button">Загрузить ещё</button></p>
+    <ul class="list" id="slots-list"></ul>
+    <p><button type="button" id="slots-more">Загрузить ещё</button></p>
     <p class="note">«Забронировать» открывает <a href="#booking">форму брони</a> с выбранным слотом.</p>
   </section>
 
   <!-- Ошибка -->
   <section id="error" class="screen" aria-labelledby="t-error">
     <h2 id="t-error">Ошибка</h2>
-    <p role="alert" class="error">Выбранное время уже занято. Выберите другое время.</p>
+    <p role="alert" class="error" id="error-text">Выбранное время уже занято. Выберите другое время.</p>
     <p><a href="#search">Посмотреть свободное время</a> · <a href="#home">На главную</a></p>
   </section>
 
   <!-- Администратор: бронь по телефону -->
   <section id="admin-phone" class="screen" aria-labelledby="t-ap">
     <h2 id="t-ap">Администрирование: бронь по телефону</h2>
-    <p class="subnav"><a href="#admin-phone">Бронь по телефону</a> <a href="#admin-users">Пользователи</a></p>
-    <form>
-      <p><label>Телефон клиента <input type="tel" required></label></p>
-      <p><label>Вид игры <select><option>Боулинг</option><option>Бильярд</option></select></label></p>
-      <p><label>Дата <input type="date"></label> <label>Время <input type="time"></label></p>
-      <p><label>Количество человек <input type="number" min="1" value="2"></label></p>
-      <p><button type="submit">Создать бронь</button></p>
-    </form>
+    <p class="note" data-requires="notadmin">Раздел доступен только администратору.</p>
+    <div data-requires="admin">
+      <p class="subnav"><a href="#admin-phone">Бронь по телефону</a> <a href="#admin-users">Пользователи</a></p>
+      <form id="phone-booking-form">
+        <p><label>Телефон клиента <input type="tel" name="phone" placeholder="+375 33 382-15-49" required></label></p>
+        <p><label>Вид игры <select name="game"></select></label></p>
+        <p><label>Зал <select name="hall"></select></label></p>
+        <p><label>Дата <input type="date" name="date"></label> <label>Время <input type="time" name="time"></label></p>
+        <p><label>Количество человек <input type="number" name="people" min="1" max="12" value="2"></label></p>
+        <p><button type="submit">Создать бронь</button></p>
+      </form>
+    </div>
     <p class="note">Кнопка создаёт бронь от имени клиента, найденного по телефону. Экран виден только администратору.</p>
   </section>
 
   <!-- Администратор: пользователи -->
   <section id="admin-users" class="screen" aria-labelledby="t-au">
     <h2 id="t-au">Администрирование: пользователи</h2>
-    <p class="subnav"><a href="#admin-phone">Бронь по телефону</a> <a href="#admin-users">Пользователи</a></p>
-    <ul class="list">
-      <li><p>Старовойтов Илья Александрович, +375 33 382-15-49, VIP <span class="actions"><a href="#admin-users">Изменить</a> <a href="#admin-users">Удалить</a></span></p></li>
-      <li><p>Марцинкевич Юстина Юрьевна, +375 33 637-22-20 <span class="actions"><a href="#admin-users">Изменить</a> <a href="#admin-users">Удалить</a></span></p></li>
-    </ul>
-    <p><button type="button">Загрузить ещё</button></p>
-    <form>
-      <fieldset>
-        <legend>Добавить / изменить пользователя</legend>
-        <p><label>ФИО <input type="text"></label></p>
-        <p><label>Телефон <input type="tel"></label></p>
-        <p><label><input type="checkbox"> VIP-статус</label></p>
-        <p><button type="submit">Сохранить</button></p>
-      </fieldset>
-    </form>
+    <p class="note" data-requires="notadmin">Раздел доступен только администратору.</p>
+    <div data-requires="admin">
+      <p class="subnav"><a href="#admin-phone">Бронь по телефону</a> <a href="#admin-users">Пользователи</a></p>
+      <ul class="list" id="users-list"></ul>
+      <p><button type="button" id="users-more">Загрузить ещё</button></p>
+      <form id="user-form">
+        <fieldset>
+          <legend>Добавить / изменить пользователя</legend>
+          <p><label>ФИО <input type="text" name="fullName"></label></p>
+          <p><label>Телефон <input type="tel" name="phone" placeholder="+375 29 123-45-67"></label></p>
+          <p><label><input type="checkbox" name="isVip"> VIP-статус</label></p>
+          <p><button type="submit">Сохранить</button></p>
+        </fieldset>
+      </form>
+    </div>
     <p class="note">«Изменить» подставляет данные пользователя в форму ниже, «Удалить» удаляет после подтверждения.</p>
   </section>
-
 
 </main>
 
@@ -167,5 +166,11 @@
   <p>Бильярд и боулинг · г. Минск · тел. +375 17 209-52-73 · Работаем ежедневно 12:00–2:00</p>
 </footer>
 
+<!-- Порядок важен: данные → модель → представление → приложение -->
+<script src="data.js"></script>
+<script src="model.js"></script>
+<script src="view.js"></script>
+<script src="app.js"></script>
+<script src="tests.js"></script>
 </body>
 </html>

@@ -1,6 +1,7 @@
 'use strict';
 
 
+
 /*вспомогательные функции*/
 const $ = (selector, root = document) => root.querySelector(selector);
 
@@ -30,7 +31,43 @@ function fillSelect(select, values, anyLabel) {
   values.forEach(v => options.push(el('option', { value: v, text: v })));
   select.replaceChildren(...options);
 }
+class HeaderView {
+  constructor() {
+    this._info = $('#user-info');
+  }
 
+  render(user, isAdmin) {
+    this._info.textContent = user
+      ? `Вы вошли как: ${user}${isAdmin ? ' (администратор)' : ''}`
+      : 'Вы не авторизованы (гость). Чтобы бронировать, войдите в систему.';
+
+    const access = { user: Boolean(user), guest: !user, admin: isAdmin, notadmin: !isAdmin };
+    document.querySelectorAll('[data-requires]').forEach(node => {
+      setVisible(node, access[node.dataset.requires]);
+    });
+  }
+}
+class HomeView {
+  constructor() {
+    this._greeting = $('#home-greeting');
+    this._title = $('#home-upcoming-title');
+    this._list = $('#home-upcoming');
+  }
+
+  render(user, upcoming) {
+    this._greeting.textContent = user ? `Здравствуйте, ${user}!` : 'Здравствуйте, гость!';
+    setVisible(this._title, Boolean(user));
+    if (!user) { this._list.replaceChildren(); return; }
+
+    this._title.textContent = 'Ваши ближайшие брони:';
+    const items = upcoming.length
+      ? upcoming.map(b => el('li', {
+          text: `${b.game}, ${b.hall} — ${fmtDateTime(b.startAt)}, ${b.people} чел.`
+        }))
+      : [el('li', { text: 'Ближайших броней нет.' })];
+    this._list.replaceChildren(...items);
+  }
+}
 class ListView {
   constructor(listSelector, moreSelector, emptyText) {
     this._list = $(listSelector);
@@ -63,7 +100,6 @@ class ListView {
 
   indexOf(id) { return this._items().findIndex(li => li.dataset.id === id); }
 
-  
   render(objs) {
     this._list.replaceChildren(...objs.map(o => this._createItem(o)));
     this._toggleEmpty();
@@ -101,7 +137,7 @@ class ListView {
   }
 }
 
-/*экран "мои брони" */
+/*экран "мои брони"*/
 class BookingListView extends ListView {
   constructor() {
     super('#my-bookings-list', '#my-more', 'Броней не найдено.');
@@ -145,3 +181,201 @@ class BookingListView extends ListView {
   }
 }
 
+class FreeSlotsView {
+  constructor() {
+    this._list = $('#slots-list');
+    this._more = $('#slots-more');
+    this._game = $('#slot-game');
+    this._hall = $('#slot-hall');
+    this._date = $('#slot-date');
+    this._sort = $('#slot-sort');
+  }
+
+  fillOptions() {
+    fillSelect(this._game, GAMES, 'Любой');
+    fillSelect(this._hall, HALLS.map(h => h.address), 'Любой');
+  }
+
+  setFilter({ game, hall, date, sortBy }) {
+    this._game.value = game || '';
+    this._hall.value = hall || '';
+    this._date.value = date ? toInputDate(date) : '';
+    this._sort.value = sortBy || 'time';
+  }
+
+  readFilter() {
+    return {
+      game: this._game.value,
+      hall: this._hall.value,
+      date: this._date.value ? new Date(`${this._date.value}T00:00:00`) : undefined,
+      sortBy: this._sort.value
+    };
+  }
+
+  render(slots, hasMore) {
+    const items = slots.length
+      ? slots.map(s => this._createItem(s))
+      : [el('li', { class: 'empty', text: 'Свободного времени на выбранную дату не найдено.' })];
+    this._list.replaceChildren(...items);
+    setVisible(this._more, hasMore);
+  }
+
+  _createItem(s) {
+    const end = new Date(s.startAt.getTime() + SLOT_MS);
+    const unit = s.game === 'Боулинг' ? 'дорожек' : 'столов';
+    return el('li', {}, [
+      el('p', {}, [
+        `${s.game}, ${s.hall} — ${fmtDate(s.startAt)}, ${fmtTime(s.startAt)}–${fmtTime(end)}, ` +
+        `свободно ${unit}: ${s.free} из ${s.capacity} `,
+        el('a', {
+          href: '#booking', 'data-action': 'book',
+          'data-hall': s.hall, 'data-game': s.game, 'data-start': String(s.startAt.getTime()),
+          text: 'Забронировать'
+        })
+      ])
+    ]);
+  }
+}
+class BookingFormView {
+  constructor() {
+    this._form = $('#booking-form');
+    this._title = $('#t-booking');
+    this._submit = $('#booking-submit');
+    this._editId = null;
+  }
+
+  _field(name) { return this._form.elements.namedItem(name); }
+
+  get editId() { return this._editId; }
+
+  fillOptions() {
+    fillSelect(this._field('game'), GAMES);
+    fillSelect(this._field('hall'), HALLS.map(h => h.address));
+  }
+
+  reset() {
+    this._form.reset();
+    this._editId = null;
+    this._title.textContent = 'Новая бронь';
+    this._submit.textContent = 'Забронировать';
+  }
+
+  fill(b) {
+    this.reset();
+    this._editId = b.id;
+    this._title.textContent = 'Изменение брони';
+    this._submit.textContent = 'Сохранить';
+    this._field('game').value = b.game;
+    this._field('hall').value = b.hall;
+    this._field('date').value = toInputDate(b.startAt);
+    this._field('time').value = toInputTime(b.startAt);
+    this._field('people').value = b.people;
+    this._field('description').value = b.description;
+    this._field('table').checked = b.table;
+    this._field('drinks').checked = b.drinks;
+  }
+
+  fillSlot({ game, hall, startAt }) {
+    this._field('game').value = game;
+    this._field('hall').value = hall;
+    this._field('date').value = toInputDate(startAt);
+    this._field('time').value = toInputTime(startAt);
+  }
+
+  read() {
+    const data = {
+      game: this._field('game').value,
+      hall: this._field('hall').value,
+      startAt: new Date(`${this._field('date').value}T${this._field('time').value}`),
+      people: Number(this._field('people').value),
+      table: this._field('table').checked,
+      drinks: this._field('drinks').checked
+    };
+    const description = this._field('description').value.trim();
+    if (description) data.description = description;
+    return data;
+  }
+}
+class CancelView {
+  constructor() { this._text = $('#cancel-text'); }
+
+  show(b) {
+    this._text.textContent =
+      `Отменить бронь «${b.game}, ${fmtDate(b.startAt)}, ${fmtTime(b.startAt)}»?`;
+  }
+}
+
+class ErrorView {
+  constructor() { this._text = $('#error-text'); }
+
+  show(message) { this._text.textContent = message; }
+}
+
+class UserListView extends ListView {
+  constructor() {
+    super('#users-list', '#users-more', 'Пользователей не найдено.');
+  }
+
+  _createItem(u) {
+    return el('li', { dataset: { id: u.id } }, [
+      el('p', {}, [
+        `${u.fullName}, ${u.phone}${u.isVip ? ', VIP' : ''} `,
+        el('span', { class: 'actions' }, [
+          el('a', { href: '#admin-users', 'data-action': 'edit-user', 'data-id': u.id, text: 'Изменить' }),
+          ' ',
+          el('a', { href: '#admin-users', 'data-action': 'delete-user', 'data-id': u.id, text: 'Удалить' })
+        ])
+      ])
+    ]);
+  }
+}
+
+class UserFormView {
+  constructor() {
+    this._form = $('#user-form');
+    this._editId = null;
+  }
+
+  _field(name) { return this._form.elements.namedItem(name); }
+
+  get editId() { return this._editId; }
+
+  reset() { this._form.reset(); this._editId = null; }
+
+  fill(u) {
+    this.reset();
+    this._editId = u.id;
+    this._field('fullName').value = u.fullName;
+    this._field('phone').value = u.phone;
+    this._field('isVip').checked = u.isVip;
+  }
+
+  read() {
+    return {
+      fullName: this._field('fullName').value.trim(),
+      phone: this._field('phone').value.trim(),
+      isVip: this._field('isVip').checked
+    };
+  }
+}
+
+class AdminPhoneView {
+  constructor() { this._form = $('#phone-booking-form'); }
+
+  _field(name) { return this._form.elements.namedItem(name); }
+
+  fillOptions() {
+    fillSelect(this._field('game'), GAMES);
+    fillSelect(this._field('hall'), HALLS.map(h => h.address));
+  }
+
+  read() {
+    return {
+      phone: this._field('phone').value.trim(),
+      game: this._field('game').value,
+      hall: this._field('hall').value,
+      startAt: new Date(`${this._field('date').value}T${this._field('time').value}`),
+      people: Number(this._field('people').value)
+    };
+  }
+}
