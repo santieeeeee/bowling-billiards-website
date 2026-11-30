@@ -1,11 +1,5 @@
 'use strict';
 
-/* ==========================================================================
-   model.js — модель (M в MVC): коллекции данных и бизнес-правила.
-   Лабораторная 6.a. Не зависит от DOM.
-   ========================================================================== */
-
-/* ---------- Валидаторы полей ---------- */
 const _isStr = v => typeof v === 'string';
 const _isNonEmpty = v => _isStr(v) && v.trim().length > 0;
 const _isDate = v => v instanceof Date && !Number.isNaN(v.getTime());
@@ -15,7 +9,6 @@ const _digits = s => String(s).replace(/\D/g, '');
 const PHONE_RE = /^\+375 (25|29|33|44) \d{3}-\d{2}-\d{2}$/;
 const PHOTO_RE = /^(https?:\/\/\S+|[\w\-./]+\.(jpe?g|png|gif|webp|svg))$/i;
 
-// общие поля структуры ObjInf
 const _commonValidators = {
   id:          _isNonEmpty,
   description: v => _isNonEmpty(v) && v.length < 200,
@@ -24,11 +17,10 @@ const _commonValidators = {
   photoLink:   v => _isStr(v) && PHOTO_RE.test(v)
 };
 
-/* ---------- Схемы коллекций ---------- */
 const BOOKING_SCHEMA = {
-  optional: ['photoLink'],                       // необязательные поля
-  readonly: ['id', 'author', 'createdAt'],       // нельзя менять через editObj
-  textFields: ['description', 'photoLink'],      // фильтр «содержит» (без учёта регистра)
+  optional: ['photoLink'],
+  readonly: ['id', 'author', 'createdAt'],
+  textFields: ['description', 'photoLink'],
   labels: {
     id: 'id', description: 'Комментарий', createdAt: 'Дата создания', author: 'Автор',
     photoLink: 'Ссылка на фото', game: 'Вид игры', hall: 'Зал', startAt: 'Дата и время игры',
@@ -63,19 +55,14 @@ const USER_SCHEMA = {
   }
 };
 
-/* ==========================================================================
-   Collection — общая логика коллекции: фильтрация, сортировка, пагинация,
-   валидация, add / edit / remove. Подклассы задают схему и бизнес-правила.
-   ========================================================================== */
 class Collection {
-  /** @param {Array<Object>} objs — начальные данные */
+  /** @param {Array<Object>} objs */
   constructor(objs = []) {
     this._objs = [];
     this._lastError = '';
     this._load(objs);
   }
 
-  /* ----- служебное (private) ----- */
   get _schema() { throw new Error('Схема коллекции не задана'); }
   get _fields() { return Object.keys(this._schema.validators); }
 
@@ -97,8 +84,7 @@ class Collection {
 
   _isPlainObject(v) { return v !== null && typeof v === 'object' && !Array.isArray(v); }
 
-  /** Бизнес-правила подкласса. candidate — новое состояние, current — старое (null при добавлении). */
-  _checkRules(candidate, current) { return true; } // eslint-disable-line no-unused-vars
+  _checkRules(candidate, current) { return true; }
 
   _toNumber(v) { return v instanceof Date ? v.getTime() : Number(v); }
 
@@ -120,7 +106,6 @@ class Collection {
     for (const [key, val] of Object.entries(filters)) {
       if (val === undefined || val === null || val === '') continue;
 
-      // диапазоны: createdAtFrom / createdAtTo / startAtFrom / peopleTo ...
       const range = /^(.+)(From|To)$/.exec(key);
       if (range && this._fields.includes(range[1])) {
         const current = this._toNumber(obj[range[1]]);
@@ -138,7 +123,7 @@ class Collection {
       const current = obj[key];
       if (current === undefined) return false;
 
-      if (current instanceof Date) {            // совпадение по календарному дню
+      if (current instanceof Date) {
         const day = this._toDate(val);
         if (Number.isNaN(day.getTime()) || current.toDateString() !== day.toDateString()) return false;
       } else if (typeof current === 'string') {
@@ -156,7 +141,6 @@ class Collection {
     return true;
   }
 
-  /** Фильтр + сортировка. Возвращает массив внутренних объектов или null при ошибке параметров. */
   _select(filterConfig) {
     if (!this._isPlainObject(filterConfig)) {
       this._fail('filterConfig должен быть объектом.');
@@ -179,17 +163,11 @@ class Collection {
       );
   }
 
-  /* ----- публичный интерфейс ----- */
   get lastError() { return this._lastError; }
 
   get size() { return this._objs.length; }
 
-  /**
-   * Получить страницу объектов с фильтрацией и сортировкой.
-   * По умолчанию — сортировка по дате создания (createdAt), по возрастанию.
-   * filterConfig: любые поля структуры (author, game, hall, status, people, table, ...),
-   *   диапазоны <поле>From / <поле>To, а также sortBy и sortOrder ('asc' | 'desc').
-   */
+
   getObjs(skip = 0, top = 10, filterConfig = {}) {
     if (!Number.isInteger(skip) || skip < 0) {
       console.warn('skip должен быть целым числом >= 0');
@@ -206,7 +184,6 @@ class Collection {
     return selected.slice(skip, skip + top).map(o => this._clone(o));
   }
 
-  /** Сколько объектов подходит под фильтр (нужно для «Загрузить ещё»). */
   count(filterConfig = {}) {
     const selected = this._select(filterConfig);
     return selected ? selected.length : 0;
@@ -218,7 +195,6 @@ class Collection {
     return i === -1 ? null : this._clone(this._objs[i]);
   }
 
-  /** Проверка структуры и формата объекта (обязательные поля + необязательные, если заданы). */
   validateObj(obj) {
     if (!this._isPlainObject(obj)) return this._fail('Передан не объект.');
     const { validators, optional } = this._schema;
@@ -240,11 +216,6 @@ class Collection {
     return true;
   }
 
-  /**
-   * Изменить объект. patch содержит только изменяемые поля.
-   * Нельзя менять id, author, createdAt.
-   * Для необязательного поля null или '' означает «удалить поле».
-   */
   editObj(id, patch) {
     if (typeof id !== 'string') return this._fail('id должен быть строкой.');
     const index = this._findIndex(id);
@@ -284,10 +255,6 @@ class Collection {
     return true;
   }
 
-  /**
-   * Добавить все объекты массива. Возвращает массив ОТКЛОНЁННЫХ объектов
-   * (пустой массив — значит добавлено всё).
-   */
   addAll(objs) {
     if (!Array.isArray(objs)) { this._fail('addAll ожидает массив.'); return []; }
     const rejected = [];
@@ -299,27 +266,22 @@ class Collection {
 
   clear() { this._objs = []; }
 
-  /** Следующий свободный числовой id (строкой). */
   generateId() {
     const nums = this._objs.map(o => Number(o.id)).filter(Number.isFinite);
     return String((nums.length ? Math.max(...nums) : 0) + 1);
   }
 }
 
-/* ==========================================================================
-   BookingCollection — бронирования
-   ========================================================================== */
 class BookingCollection extends Collection {
   get _schema() { return BOOKING_SCHEMA; }
 
-  // начальные данные загружаем без правила «не ранее чем через час»
   _load(objs) {
     this._enforceLeadTime = false;
     this.addAll(objs);
     this._enforceLeadTime = true;
   }
 
-  /** Сколько активных броней пересекается со слотом в этом зале на эту игру. */
+
   _slotCount(hall, game, startAt, ignoreId) {
     return this._objs.filter(o =>
       o.status === 'active' &&
@@ -330,7 +292,7 @@ class BookingCollection extends Collection {
     ).length;
   }
 
-  /** Есть ли свободная дорожка/стол на это время. */
+
   isSlotFree(hall, game, startAt, ignoreId = null) {
     const h = HALLS.find(x => x.address === hall);
     if (!h || !h.capacity[game] || !_isDate(startAt)) return false;
@@ -355,11 +317,6 @@ class BookingCollection extends Collection {
     return true;
   }
 
-  /**
-   * Свободные слоты на день.
-   * @param {{game?: string, hall?: string, date?: Date|string, sortBy?: 'time'|'hall'}} options
-   * @returns {Array<{hall, game, startAt: Date, free: number, capacity: number}>}
-   */
   getFreeSlots({ game = '', hall = '', date = new Date(), sortBy = 'time' } = {}) {
     const day = this._toDate(date);
     if (Number.isNaN(day.getTime())) { this._fail('Некорректная дата.'); return []; }
@@ -391,10 +348,6 @@ class BookingCollection extends Collection {
     return result;
   }
 }
-
-/* ==========================================================================
-   UserCollection — пользователи (страница «Администрирование: пользователи»)
-   ========================================================================== */
 class UserCollection extends Collection {
   get _schema() { return USER_SCHEMA; }
 
@@ -405,7 +358,6 @@ class UserCollection extends Collection {
     return true;
   }
 
-  /** Найти пользователя по телефону (формат не важен: +375 33 ..., 37533... ). */
   findByPhone(phone) {
     const d = _digits(phone);
     if (!d) return null;
