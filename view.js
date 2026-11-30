@@ -1,10 +1,16 @@
 'use strict';
 
+/* ==========================================================================
+   view.js — представление (V в MVC): классы для работы с DOM.
+   Лабораторная 6.b. Здесь нет бизнес-логики — только отображение.
+   Вся информация рисуется через DOM API (createElement / textContent),
+   без innerHTML — так данные не могут внедрить разметку.
+   ========================================================================== */
 
-
-/*вспомогательные функции*/
+/* ---------- Вспомогательные функции ---------- */
 const $ = (selector, root = document) => root.querySelector(selector);
 
+/** el('p', {class: 'note', text: 'Привет'}, [дочерние узлы или строки]) */
 function el(tag, attrs = {}, children = []) {
   const node = document.createElement(tag);
   for (const [key, value] of Object.entries(attrs)) {
@@ -25,12 +31,18 @@ const toInputTime = d => `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 
 function setVisible(node, visible) { node.style.display = visible ? '' : 'none'; }
 
+/** Заполнить <select> значениями (опция anyLabel — «Любой», value = ''). */
 function fillSelect(select, values, anyLabel) {
   const options = [];
   if (anyLabel) options.push(el('option', { value: '', text: anyLabel }));
   values.forEach(v => options.push(el('option', { value: v, text: v })));
   select.replaceChildren(...options);
 }
+
+/* ==========================================================================
+   HeaderView — шапка: текущий пользователь и элементы, зависящие от него
+   (разметка: data-requires="user | guest | admin | notadmin")
+   ========================================================================== */
 class HeaderView {
   constructor() {
     this._info = $('#user-info');
@@ -47,6 +59,10 @@ class HeaderView {
     });
   }
 }
+
+/* ==========================================================================
+   HomeView — главная: приветствие и ближайшие брони
+   ========================================================================== */
 class HomeView {
   constructor() {
     this._greeting = $('#home-greeting');
@@ -68,6 +84,11 @@ class HomeView {
     this._list.replaceChildren(...items);
   }
 }
+
+/* ==========================================================================
+   ListView — базовый класс списка: render / addItem / removeItem / editItem.
+   Подклассы реализуют _createItem(obj).
+   ========================================================================== */
 class ListView {
   constructor(listSelector, moreSelector, emptyText) {
     this._list = $(listSelector);
@@ -100,11 +121,13 @@ class ListView {
 
   indexOf(id) { return this._items().findIndex(li => li.dataset.id === id); }
 
+  /** Полная перерисовка списка. */
   render(objs) {
     this._list.replaceChildren(...objs.map(o => this._createItem(o)));
     this._toggleEmpty();
   }
 
+  /** Добавить элемент в позицию index (по умолчанию — в конец). */
   addItem(obj, index = this._items().length) {
     this._clearEmpty();
     const reference = this._items()[index] || null;
@@ -119,6 +142,7 @@ class ListView {
     return true;
   }
 
+  /** Заменить содержимое элемента на месте. */
   editItem(obj) {
     const li = this._find(obj.id);
     if (!li) return false;
@@ -126,6 +150,7 @@ class ListView {
     return true;
   }
 
+  /** Оставить в списке только элементы с указанными id. */
   retain(ids) {
     const keep = new Set(ids);
     this._items().forEach(li => { if (!keep.has(li.dataset.id)) li.remove(); });
@@ -137,7 +162,9 @@ class ListView {
   }
 }
 
-/*экран "мои брони"*/
+/* ==========================================================================
+   BookingListView — экран «Мои брони»
+   ========================================================================== */
 class BookingListView extends ListView {
   constructor() {
     super('#my-bookings-list', '#my-more', 'Броней не найдено.');
@@ -181,6 +208,9 @@ class BookingListView extends ListView {
   }
 }
 
+/* ==========================================================================
+   FreeSlotsView — экран «Свободное время»
+   ========================================================================== */
 class FreeSlotsView {
   constructor() {
     this._list = $('#slots-list');
@@ -191,11 +221,13 @@ class FreeSlotsView {
     this._sort = $('#slot-sort');
   }
 
+  /** Заполнить опции фильтра значениями из справочников. */
   fillOptions() {
     fillSelect(this._game, GAMES, 'Любой');
     fillSelect(this._hall, HALLS.map(h => h.address), 'Любой');
   }
 
+  /** Показать текущие значения фильтра в элементах управления. */
   setFilter({ game, hall, date, sortBy }) {
     this._game.value = game || '';
     this._hall.value = hall || '';
@@ -203,6 +235,7 @@ class FreeSlotsView {
     this._sort.value = sortBy || 'time';
   }
 
+  /** Прочитать значения фильтра из формы (понадобится в лабораторной 7). */
   readFilter() {
     return {
       game: this._game.value,
@@ -236,6 +269,10 @@ class FreeSlotsView {
     ]);
   }
 }
+
+/* ==========================================================================
+   BookingFormView — форма «Новая бронь» / «Изменение брони»
+   ========================================================================== */
 class BookingFormView {
   constructor() {
     this._form = $('#booking-form');
@@ -260,6 +297,7 @@ class BookingFormView {
     this._submit.textContent = 'Забронировать';
   }
 
+  /** Режим редактирования: подставить данные существующей брони. */
   fill(b) {
     this.reset();
     this._editId = b.id;
@@ -275,6 +313,7 @@ class BookingFormView {
     this._field('drinks').checked = b.drinks;
   }
 
+  /** Подставить выбранный свободный слот. */
   fillSlot({ game, hall, startAt }) {
     this._field('game').value = game;
     this._field('hall').value = hall;
@@ -282,6 +321,7 @@ class BookingFormView {
     this._field('time').value = toInputTime(startAt);
   }
 
+  /** Прочитать данные формы (понадобится в лабораторной 7). */
   read() {
     const data = {
       game: this._field('game').value,
@@ -296,6 +336,10 @@ class BookingFormView {
     return data;
   }
 }
+
+/* ==========================================================================
+   CancelView и ErrorView — экраны «Отмена брони» и «Ошибка»
+   ========================================================================== */
 class CancelView {
   constructor() { this._text = $('#cancel-text'); }
 
@@ -311,6 +355,9 @@ class ErrorView {
   show(message) { this._text.textContent = message; }
 }
 
+/* ==========================================================================
+   UserListView / UserFormView / AdminPhoneView — экраны администратора
+   ========================================================================== */
 class UserListView extends ListView {
   constructor() {
     super('#users-list', '#users-more', 'Пользователей не найдено.');
