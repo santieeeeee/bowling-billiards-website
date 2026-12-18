@@ -1,8 +1,6 @@
 'use strict';
 
 
-
-/*вспомогательные функции*/
 const $ = (selector, root = document) => root.querySelector(selector);
 
 function el(tag, attrs = {}, children = []) {
@@ -31,6 +29,7 @@ function fillSelect(select, values, anyLabel) {
   values.forEach(v => options.push(el('option', { value: v, text: v })));
   select.replaceChildren(...options);
 }
+
 class HeaderView {
   constructor() {
     this._info = $('#user-info');
@@ -47,6 +46,7 @@ class HeaderView {
     });
   }
 }
+
 class HomeView {
   constructor() {
     this._greeting = $('#home-greeting');
@@ -68,6 +68,7 @@ class HomeView {
     this._list.replaceChildren(...items);
   }
 }
+
 class ListView {
   constructor(listSelector, moreSelector, emptyText) {
     this._list = $(listSelector);
@@ -137,7 +138,6 @@ class ListView {
   }
 }
 
-/*экран "мои брони"*/
 class BookingListView extends ListView {
   constructor() {
     super('#my-bookings-list', '#my-more', 'Броней не найдено.');
@@ -236,6 +236,7 @@ class FreeSlotsView {
     ]);
   }
 }
+
 class BookingFormView {
   constructor() {
     this._form = $('#booking-form');
@@ -260,6 +261,7 @@ class BookingFormView {
     this._submit.textContent = 'Забронировать';
   }
 
+
   fill(b) {
     this.reset();
     this._editId = b.id;
@@ -275,6 +277,7 @@ class BookingFormView {
     this._field('drinks').checked = b.drinks;
   }
 
+ 
   fillSlot({ game, hall, startAt }) {
     this._field('game').value = game;
     this._field('hall').value = hall;
@@ -282,6 +285,7 @@ class BookingFormView {
     this._field('time').value = toInputTime(startAt);
   }
 
+  
   read() {
     const data = {
       game: this._field('game').value,
@@ -296,6 +300,8 @@ class BookingFormView {
     return data;
   }
 }
+
+
 class CancelView {
   constructor() { this._text = $('#cancel-text'); }
 
@@ -310,6 +316,7 @@ class ErrorView {
 
   show(message) { this._text.textContent = message; }
 }
+
 
 class UserListView extends ListView {
   constructor() {
@@ -362,6 +369,8 @@ class UserFormView {
 class AdminPhoneView {
   constructor() { this._form = $('#phone-booking-form'); }
 
+  reset() { this._form.reset(); }
+
   _field(name) { return this._form.elements.namedItem(name); }
 
   fillOptions() {
@@ -376,6 +385,26 @@ class AdminPhoneView {
       hall: this._field('hall').value,
       startAt: new Date(`${this._field('date').value}T${this._field('time').value}`),
       people: Number(this._field('people').value)
+    };
+  }
+}
+
+
+class LoginView {
+  constructor() { this._form = $('#login-form'); }
+
+  read() { return this._form.elements.namedItem('phone').value.trim(); }
+
+  reset() { this._form.reset(); }
+}
+
+class BookingFilterView {
+  constructor() { this._form = $('#my-toolbar'); }
+
+  read() {
+    return {
+      status: this._form.elements.namedItem('status').value,
+      sortOrder: this._form.elements.namedItem('sortOrder').value
     };
   }
 }

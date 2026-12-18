@@ -1,5 +1,6 @@
 'use strict';
 
+
 function runTests() {
   let passed = 0;
   let failed = 0;
@@ -35,7 +36,6 @@ function runTests() {
   const ids = list => list.map(o => o.id);
   const A1 = 'Старовойтов Илья Александрович';
 
-  /*getObjs*/
   console.group('getObjs: пагинация, фильтры, сортировка');
   let c = new BookingCollection(BOOKINGS);
   check('в коллекции 22 объекта', c.size, 22);
@@ -48,8 +48,10 @@ function runTests() {
   check('фильтр по виду игры', c.getObjs(0, 100, { game: 'Бильярд' }).length, 10);
   check('фильтр по залу', c.getObjs(0, 100, { hall: HALLS[1].address }).length, 11);
   check('фильтр по количеству человек', c.getObjs(0, 100, { people: 12 }).length, 3);
+  check('фильтр по описанию (без регистра)', c.getObjs(0, 100, { description: 'КОРПОРАТИВ' }).length, 2);
   check('фильтр по статусу', c.getObjs(0, 100, { status: 'cancelled' }).length, 3);
   check('фильтр по столику', c.getObjs(0, 100, { table: false }).length, 9);
+  check('фильтр по наличию фото (photoLink)', c.getObjs(0, 100, { photoLink: 'images/' }).length, 5);
   check('составной фильтр автор + статус', c.getObjs(0, 100, { author: A1, status: 'cancelled' }).length, 0);
   check('диапазон startAtFrom / startAtTo',
         c.getObjs(0, 100, { startAtFrom: new Date('2026-12-01T00:00:00'), startAtTo: new Date('2026-12-08T00:00:00') }).length, 5);
@@ -62,16 +64,18 @@ function runTests() {
   check('[невалидно] skip дробный', c.getObjs(1.5, 10), []);
   check('[невалидно] sortBy неизвестное поле', c.getObjs(0, 10, { sortBy: 'foo' }), []);
   check('[невалидно] sortOrder', c.getObjs(0, 10, { sortOrder: 'up' }), []);
+  check('[невалидно] filterConfig не объект', c.getObjs(0, 10, 'abc'), []);
+  check('getObjs возвращает копии (внутренний массив не меняется)',
+        (() => { const o = c.getObjs(0, 1)[0]; o.description = 'ХАК'; return c.getObj('1').description; })(),
+        'День рождения друга');
   console.groupEnd();
 
-  /*getObj*/
   console.group('getObj');
   check('существующий id', c.getObj('5').id, '5');
   check('несуществующий id', c.getObj('999'), null);
   check('[невалидно] id не строка', c.getObj(5), null);
   console.groupEnd();
 
-  /*validateObj*/
   console.group('validateObj');
   check('валидный объект', c.validateObj(mk()), true);
   check('валидный объект с photoLink', c.validateObj(mk({ photoLink: 'images/bowling.jpg' })), true);
@@ -94,7 +98,6 @@ function runTests() {
   check('[невалидно] массив', c.validateObj([]), false);
   console.groupEnd();
 
-  /*addObj*/
   console.group('addObj');
   c = new BookingCollection(BOOKINGS);
   check('валидный объект добавляется', c.addObj(mk()), true);
@@ -113,7 +116,6 @@ function runTests() {
   check('отменённая бронь не занимает стол', small.addObj(mk({ id: '7', status: 'cancelled' })), true);
   console.groupEnd();
 
-  /*editObj*/
   console.group('editObj');
   c = new BookingCollection(BOOKINGS);
   check('изменить description', c.editObj('1', { description: 'Новая информация' }), true);
@@ -129,6 +131,8 @@ function runTests() {
   check('[невалидно] менять createdAt', c.editObj('1', { createdAt: new Date() }), false);
   check('[невалидно] people = 99', c.editObj('1', { people: 99 }), false);
   check('[невалидно] неизвестное поле', c.editObj('1', { color: 'red' }), false);
+  check('[невалидно] пустой patch', c.editObj('1', {}), false);
+  check('[невалидно] patch — не объект', c.editObj('1', 'abc'), false);
   check('[невалидно] несуществующий id', c.editObj('999', { people: 2 }), false);
   check('[невалидно] перенос в прошлое', c.editObj('1', { startAt: new Date(Date.now() - 86400000) }), false);
   check('после неудачной правки объект не изменился', c.getObj('1').people, 3);
@@ -195,6 +199,42 @@ function runTests() {
   check('findByPhone в любом формате', u.findByPhone('375333821549').fullName, 'Старовойтов Илья Александрович');
   check('findByPhone: не найден', u.findByPhone('+375 00 000-00-00'), null);
   check('removeObj пользователя', u.removeObj('50'), true);
+  console.groupEnd();
+
+  console.group('save / restore (localStorage)');
+  if (typeof localStorage === 'undefined') {
+    console.warn('localStorage недоступен — группа пропущена');
+  } else {
+    const key = 'bb.test.bookings';
+    localStorage.removeItem(key);
+
+    const first = new BookingCollection(BOOKINGS, key);
+    check('первый запуск: хранилище заполнено начальными данными',
+          JSON.parse(localStorage.getItem(key)).length, 22);
+
+    first.addObj(mk({ id: '100' }));
+    first.editObj('1', { description: 'Сохранено' });
+    first.removeObj('2');
+
+    const second = new BookingCollection(BOOKINGS, key);
+    check('после перезагрузки данные из хранилища, а не начальные', second.size, 22);
+    check('добавленная бронь сохранилась', second.getObj('100') !== null, true);
+    check('изменение сохранилось', second.getObj('1').description, 'Сохранено');
+    check('удаление сохранилось', second.getObj('2'), null);
+    check('даты восстановлены как Date',
+          second.getObj('1').startAt instanceof Date && second.getObj('1').createdAt instanceof Date, true);
+
+    localStorage.setItem(key, 'это не JSON');
+    check('повреждённые данные → начальный набор', new BookingCollection(BOOKINGS, key).size, 22);
+
+    const third = new BookingCollection(BOOKINGS, key);
+    third.clear();
+    check('clear тоже сохраняется (пустой массив не пересоздаётся из начальных данных)',
+          new BookingCollection(BOOKINGS, key).size, 0);
+
+    check('без ключа ничего не сохраняется', new BookingCollection(BOOKINGS).save(), false);
+    localStorage.removeItem(key);
+  }
   console.groupEnd();
 
   console.log(`%cИтого: пройдено ${passed}, провалено ${failed}`,

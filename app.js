@@ -1,17 +1,25 @@
 'use strict';
 
-var user = 'Старовойтов Илья Александрович';
-const ADMINS = ['Марцинкевич Юстина Юрьевна'];
 
-const app = (function () {
-  const PAGE_SIZE = 5;
+(function () {
+  const PAGE_SIZE = 10;
+  const ADMINS = ['Марцинкевич Юстина Юрьевна'];
+  const STORAGE = {
+    bookings: 'bb.bookings',
+    users: 'bb.users',
+    session: 'bb.session'   // телефон вошедшего пользователя
+  };
 
-  const bookings = new BookingCollection(BOOKINGS);
-  const users = new UserCollection(USERS);
+  /*данные берутся из localStorage; если пусто — из data.js */
+  const bookings = new BookingCollection(BOOKINGS, STORAGE.bookings);
+  const users = new UserCollection(USERS, STORAGE.users);
 
+  
   const headerView = new HeaderView();
   const homeView = new HomeView();
+  const loginView = new LoginView();
   const bookingListView = new BookingListView();
+  const bookingFilterView = new BookingFilterView();
   const slotsView = new FreeSlotsView();
   const bookingFormView = new BookingFormView();
   const cancelView = new CancelView();
@@ -25,10 +33,13 @@ const app = (function () {
     slots: { game: '', hall: '', date: null, sortBy: 'time', shown: PAGE_SIZE },
     users: { shown: PAGE_SIZE }
   };
+  let user = null;            // ФИО текущего пользователя или null (гость)
+  let pendingCancelId = null; // бронь, ожидающая подтверждения отмены
 
-  const isAdmin = () => user !== null && user !== undefined && ADMINS.includes(user);
+  const isAdmin = () => user !== null && ADMINS.includes(user);
   const goto = hash => { location.hash = hash; };
   const toDate = v => (v instanceof Date ? v : new Date(v));
+  const canModify = b => Boolean(user) && (isAdmin() || b.author === user);
 
   function fail(message) {
     console.warn(message);
@@ -37,17 +48,35 @@ const app = (function () {
     return false;
   }
 
-  const canModify = b => Boolean(user) && (isAdmin() || b.author === user);
-
   function normalize(data) {
     const copy = { ...data };
     if (copy.startAt !== undefined) copy.startAt = toDate(copy.startAt);
     return copy;
   }
 
+  function readSession() {
+    try {
+      const phone = localStorage.getItem(STORAGE.session);
+      const found = phone ? users.findByPhone(phone) : null;
+      return found ? found.fullName : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function writeSession(phone) {
+    try {
+      if (phone) localStorage.setItem(STORAGE.session, phone);
+      else localStorage.removeItem(STORAGE.session);
+    } catch (e) {
+      console.warn('Не удалось сохранить сессию:', e);
+    }
+  }
+
+  
   function bookingFilter() {
     const filter = { sortBy: 'startAt', sortOrder: state.bookings.sortOrder };
-    if (!isAdmin()) filter.author = user;
+    if (!isAdmin()) filter.author = user;            // клиент видит только свои брони
     if (state.bookings.status) filter.status = state.bookings.status;
     return filter;
   }
@@ -122,6 +151,7 @@ const app = (function () {
     userListView.setMoreVisible(users.count() > usersVisible.length);
   }
 
+  
   function createBooking(data, author) {
     const obj = {
       description: 'Бронирование',
@@ -140,20 +170,15 @@ const app = (function () {
     return true;
   }
 
-  function addObj(data = {}) {
+  function addBooking(data) {
     if (!user) return fail('Для бронирования необходимо войти в систему.');
-    const ok = createBooking(data, user);
-    if (ok) goto('#my-bookings');
-    return ok;
+    return createBooking(data, user);
   }
 
-  function editObj(id, patch) {
+  function editBooking(id, patch) {
     const current = bookings.getObj(id);
     if (!current) return fail(`Бронь с id=${id} не найдена.`);
     if (!canModify(current)) return fail('Нельзя изменять чужую бронь.');
-    if (patch === null || typeof patch !== 'object' || Array.isArray(patch)) {
-      return fail('Изменения должны быть объектом.');
-    }
     if (!bookings.editObj(id, normalize(patch))) return fail(bookings.lastError);
 
     const updated = bookings.getObj(id);
@@ -165,40 +190,18 @@ const app = (function () {
     return true;
   }
 
-  function cancelObj(id) {
-    const ok = editObj(id, { status: 'cancelled' });
-    if (ok) goto('#my-bookings');
-    return ok;
-  }
-
-  function removeObj(id) {
-    const current = bookings.getObj(id);
-    if (!current) return fail(`Бронь с id=${id} не найдена.`);
-    if (!canModify(current)) return fail('Нельзя удалять чужую бронь.');
-    if (!bookings.removeObj(id)) return fail(bookings.lastError);
-
-    bookingListView.removeItem(id);
-    syncBookings();
-    syncHome();
-    syncSlots();
-    return true;
-  }
-
-  function loadMore() {
+  function loadMoreBookings() {
     state.bookings.shown += PAGE_SIZE;
     syncBookings();
   }
 
-  function setFilter({ status = state.bookings.status, sortOrder = state.bookings.sortOrder } = {}) {
-    if (!['', 'all', 'active', 'cancelled'].includes(status)) return fail('Неизвестный статус фильтра.');
-    if (!['asc', 'desc'].includes(sortOrder)) return fail('sortOrder должен быть "asc" или "desc".');
-    state.bookings.status = status === 'all' ? '' : status;
+  function applyBookingFilter({ status, sortOrder }) {
+    state.bookings.status = status;
     state.bookings.sortOrder = sortOrder;
     state.bookings.shown = PAGE_SIZE;
     const { visible, total } = bookingsPage();
     bookingListView.render(visible);
     bookingListView.setMoreVisible(total > visible.length);
-    return true;
   }
 
   function openEdit(id) {
@@ -214,19 +217,25 @@ const app = (function () {
     const current = bookings.getObj(id);
     if (!current) return fail(`Бронь с id=${id} не найдена.`);
     if (!canModify(current)) return fail('Нельзя отменять чужую бронь.');
+    pendingCancelId = id;
     cancelView.show(current);
     goto('#cancel');
     return true;
   }
 
-  function showFreeSlots(options = {}) {
+  function confirmCancel() {
+    if (pendingCancelId === null) return fail('Не выбрана бронь для отмены.');
+    const id = pendingCancelId;
+    pendingCancelId = null;
+    if (editBooking(id, { status: 'cancelled' })) goto('#my-bookings');
+  }
+
+  function showFreeSlots(options) {
     const next = { ...state.slots, ...options, shown: PAGE_SIZE };
-    next.date = options.date === undefined ? state.slots.date : (options.date ? toDate(options.date) : defaultSlotDate());
-    if (!['time', 'hall'].includes(next.sortBy)) return fail('sortBy должен быть "time" или "hall".');
+    next.date = options.date ? toDate(options.date) : defaultSlotDate();
     Object.assign(state.slots, next);
     slotsView.setFilter(state.slots);
     syncSlots();
-    return true;
   }
 
   function loadMoreSlots() {
@@ -235,26 +244,24 @@ const app = (function () {
   }
 
   function bookSlot(slot) {
-    if (!user) return fail('Для бронирования необходимо войти в систему.');
-    if (!slot || typeof slot !== 'object') return fail('Не указан слот.');
+    if (!user) { fail('Для бронирования необходимо войти в систему.'); return; }
     bookingFormView.reset();
-    bookingFormView.fillSlot({ ...slot, startAt: toDate(slot.startAt) });
+    bookingFormView.fillSlot(slot);
     goto('#booking');
-    return true;
   }
 
-  function addPhoneBooking({ phone, ...data } = {}) {
+  /* администратор */
+  function addPhoneBooking({ phone, ...data }) {
     if (!isAdmin()) return fail('Действие доступно только администратору.');
     const client = users.findByPhone(phone);
     if (!client) return fail('Клиент с таким телефоном не найден.');
     return createBooking({ description: 'Бронь по телефону', ...data }, client.fullName);
   }
 
-  function addUser(data = {}) {
+  function addUser(data) {
     if (!isAdmin()) return fail('Действие доступно только администратору.');
     const obj = {
       description: 'Новый клиент',
-      isVip: false,
       ...data,
       id: users.generateId(),
       createdAt: new Date(),
@@ -299,37 +306,128 @@ const app = (function () {
     return true;
   }
 
-  function setUser(name) {
-    user = name || null;
+  /* вход и выход */
+  function login(phone) {
+    const found = users.findByPhone(phone);
+    if (!found) return fail('Пользователь с таким телефоном не найден.');
+    user = found.fullName;
+    writeSession(found.phone);
     state.bookings.shown = PAGE_SIZE;
+    loginView.reset();
+    renderAll();
+    goto('#home');
+    return true;
+  }
+
+  function logout() {
+    user = null;
+    pendingCancelId = null;
+    writeSession(null);
     bookingFormView.reset();
     userFormView.reset();
     renderAll();
+    goto('#home');
   }
 
-  function refresh() { renderAll(); }
+  function resetData() {
+    if (!window.confirm('Сбросить все данные к начальным и выйти из системы?')) return;
+    Object.values(STORAGE).forEach(key => localStorage.removeItem(key));
+    location.hash = '#home';
+    location.reload();
+  }
 
+  
+  function onSubmit(selector, handler) {
+    $(selector).addEventListener('submit', event => {
+      event.preventDefault();
+      handler();
+    });
+  }
+
+  function delegate(container, handlers) {
+    container.addEventListener('click', event => {
+      const target = event.target.closest('[data-action]');
+      if (!target || !container.contains(target)) return;
+      const handler = handlers[target.dataset.action];
+      if (handler) handler(target.dataset);
+    });
+  }
+
+  function bindEvents() {
+    // вход / выход
+    onSubmit('#login-form', () => login(loginView.read()));
+    $('#logout').addEventListener('click', logout);
+
+    // бронирование
+    onSubmit('#booking-form', () => {
+      const data = bookingFormView.read();
+      const id = bookingFormView.editId;
+      const ok = id ? editBooking(id, data) : addBooking(data);
+      if (ok) {
+        bookingFormView.reset();
+        goto('#my-bookings');
+      }
+    });
+    $('#booking-cancel').addEventListener('click', () => bookingFormView.reset());
+
+    // фильтры
+    onSubmit('#my-toolbar', () => applyBookingFilter(bookingFilterView.read()));
+    onSubmit('#slots-toolbar', () => {
+      const filter = slotsView.readFilter();
+      showFreeSlots({ ...filter, date: filter.date || null });
+    });
+
+    // пагинация
+    $('#my-more').addEventListener('click', loadMoreBookings);
+    $('#slots-more').addEventListener('click', loadMoreSlots);
+    $('#users-more').addEventListener('click', loadMoreUsers);
+
+    // подтверждение отмены
+    $('#cancel-confirm').addEventListener('click', confirmCancel);
+
+    // администратор
+    onSubmit('#phone-booking-form', () => {
+      if (addPhoneBooking(adminPhoneView.read())) adminPhoneView.reset();
+    });
+    onSubmit('#user-form', () => {
+      const data = userFormView.read();
+      const id = userFormView.editId;
+      const ok = id ? editUser(id, data) : addUser(data);
+      if (ok) userFormView.reset();
+    });
+
+    //делегирование
+    delegate($('#my-bookings-list'), {
+      edit: ({ id }) => openEdit(id),
+      cancel: ({ id }) => openCancel(id)
+    });
+    delegate($('#slots-list'), {
+      book: ({ hall, game, start }) => bookSlot({ hall, game, startAt: new Date(Number(start)) })
+    });
+    delegate($('#users-list'), {
+      'edit-user': ({ id }) => openUserEdit(id),
+      'delete-user': ({ id }) => {
+        const target = users.getObj(id);
+        if (target && window.confirm(`Удалить пользователя «${target.fullName}»?`)) removeUser(id);
+      }
+    });
+    // ссылки «Забронировать» в меню и на главной открывают чистую форму
+    delegate(document, { 'new-booking': () => bookingFormView.reset() });
+
+    $('#reset-data').addEventListener('click', resetData);
+  }
+
+  
   function init() {
+    user = readSession();
     bookingFormView.fillOptions();
     slotsView.fillOptions();
     adminPhoneView.fillOptions();
     state.slots.date = defaultSlotDate();
     slotsView.setFilter(state.slots);
     renderAll();
+    bindEvents();
   }
 
   init();
-
-  return {
-    bookings, users,
-    addObj, editObj, removeObj, cancelObj, loadMore, setFilter, openEdit, openCancel,
-    showFreeSlots, loadMoreSlots, bookSlot,
-    addPhoneBooking, addUser, editUser, removeUser, loadMoreUsers, openUserEdit,
-    setUser, refresh,
-    views: { bookingFormView, userFormView, adminPhoneView, slotsView }
-  };
 })();
-
-Object.entries(app).forEach(([name, value]) => {
-  if (typeof value === 'function') window[name] = value;
-});

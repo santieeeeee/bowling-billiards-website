@@ -13,12 +13,14 @@
   <nav aria-label="Главное меню">
     <ul>
       <li><a href="#search">Свободное время</a></li>
-      <li data-requires="user"><a href="#booking">Забронировать</a></li>
+      <li data-requires="guest"><a href="#login">Войти</a></li>
+      <li data-requires="user"><a href="#booking" data-action="new-booking">Забронировать</a></li>
       <li data-requires="user"><a href="#my-bookings">Мои брони</a></li>
       <li data-requires="admin"><a href="#admin-phone">Администрирование</a></li>
     </ul>
   </nav>
   <p id="user-info"></p>
+  <p><button type="button" id="logout" data-requires="user">Выйти</button></p>
   <p class="note">Меню: каждая ссылка открывает соответствующий экран.</p>
 </header>
 
@@ -28,13 +30,23 @@
 
 <main>
 
+  <!-- Вход -->
+  <section id="login" class="screen" aria-labelledby="t-login">
+    <h2 id="t-login">Вход</h2>
+    <form id="login-form">
+      <p><label>Телефон <input type="tel" name="phone" placeholder="+375 33 382-15-49" required></label></p>
+      <p><button type="submit">Войти</button> <a href="#home">Отмена</a></p>
+    </form>
+    <p class="note">Для проверки: +375 33 382-15-49 — клиент, +375 33 637-22-20 — администратор.</p>
+  </section>
+
   <!-- Главная форма -->
   <section id="home" class="screen" aria-labelledby="t-home">
     <h2 id="t-home">Главная</h2>
     <p id="home-greeting"></p>
     <p id="home-upcoming-title"></p>
     <ul id="home-upcoming"></ul>
-    <p><a href="#search">Посмотреть свободное время</a> · <a href="#booking" data-requires="user">Забронировать</a></p>
+    <p><a href="#search">Посмотреть свободное время</a> · <a href="#booking" data-action="new-booking" data-requires="user">Забронировать</a></p>
   </section>
 
   <!-- Добавление / редактирование -->
@@ -62,7 +74,7 @@
         <p><label><input type="checkbox" name="table"> Заказать столик</label></p>
         <p><label><input type="checkbox" name="drinks"> Напитки</label></p>
       </fieldset>
-      <p><button type="submit" id="booking-submit">Забронировать</button> <a href="#my-bookings">Отмена</a></p>
+      <p><button type="submit" id="booking-submit">Забронировать</button> <a href="#my-bookings" id="booking-cancel">Отмена</a></p>
     </form>
     <p class="note">«Забронировать» ведёт в <a href="#my-bookings">Мои брони</a>; если время занято — на <a href="#error">экран ошибки</a>.</p>
   </section>
@@ -164,13 +176,13 @@
 
 <footer>
   <p>Бильярд и боулинг · г. Минск · тел. +375 17 209-52-73 · Работаем ежедневно 12:00–2:00</p>
+  <p><button type="button" id="reset-data">Сбросить данные</button></p>
 </footer>
 
-<!-- Порядок важен: данные → модель → представление → приложение -->
+<!-- Порядок важен: данные → модель → представление → контроллер -->
 <script src="data.js"></script>
 <script src="model.js"></script>
 <script src="view.js"></script>
 <script src="app.js"></script>
-<script src="tests.js"></script>
 </body>
 </html>

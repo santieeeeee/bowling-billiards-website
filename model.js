@@ -9,6 +9,7 @@ const _digits = s => String(s).replace(/\D/g, '');
 const PHONE_RE = /^\+375 (25|29|33|44) \d{3}-\d{2}-\d{2}$/;
 const PHOTO_RE = /^(https?:\/\/\S+|[\w\-./]+\.(jpe?g|png|gif|webp|svg))$/i;
 
+// общие поля структуры ObjInf
 const _commonValidators = {
   id:          _isNonEmpty,
   description: v => _isNonEmpty(v) && v.length < 200,
@@ -18,9 +19,10 @@ const _commonValidators = {
 };
 
 const BOOKING_SCHEMA = {
-  optional: ['photoLink'],
-  readonly: ['id', 'author', 'createdAt'],
-  textFields: ['description', 'photoLink'],
+  optional: ['photoLink'],                       
+  readonly: ['id', 'author', 'createdAt'],       
+  dateFields: ['createdAt', 'startAt'],          
+  textFields: ['description', 'photoLink'],      
   labels: {
     id: 'id', description: 'Комментарий', createdAt: 'Дата создания', author: 'Автор',
     photoLink: 'Ссылка на фото', game: 'Вид игры', hall: 'Зал', startAt: 'Дата и время игры',
@@ -41,6 +43,7 @@ const BOOKING_SCHEMA = {
 const USER_SCHEMA = {
   optional: ['photoLink'],
   readonly: ['id', 'author', 'createdAt'],
+  dateFields: ['createdAt'],
   textFields: ['description', 'photoLink', 'fullName', 'phone'],
   labels: {
     id: 'id', description: 'Описание', createdAt: 'Дата регистрации', author: 'Кто добавил',
@@ -55,20 +58,41 @@ const USER_SCHEMA = {
   }
 };
 
+
 class Collection {
-  /** @param {Array<Object>} objs */
-  constructor(objs = []) {
+  constructor(objs = [], storageKey = null) {
     this._objs = [];
     this._lastError = '';
-    this._load(objs);
+    this._storageKey = storageKey;
+    this._autosave = false;
+
+    
+    if (!(storageKey && this.restore())) {
+      this._load(objs);
+      this.save();
+    }
+    this._autosave = Boolean(storageKey);
   }
 
+  
   get _schema() { throw new Error('Схема коллекции не задана'); }
   get _fields() { return Object.keys(this._schema.validators); }
 
   _load(objs) { this.addAll(objs); }
 
   _fail(message) { this._lastError = message; return false; }
+
+  _autoSave() { if (this._autosave) this.save(); }
+
+  
+  _reviveDates(obj) {
+    if (!this._isPlainObject(obj)) return obj;
+    const copy = { ...obj };
+    for (const field of this._schema.dateFields) {
+      if (typeof copy[field] === 'string') copy[field] = new Date(copy[field]);
+    }
+    return copy;
+  }
 
   _label(field) { return this._schema.labels[field] || field; }
 
@@ -84,7 +108,8 @@ class Collection {
 
   _isPlainObject(v) { return v !== null && typeof v === 'object' && !Array.isArray(v); }
 
-  _checkRules(candidate, current) { return true; }
+
+  _checkRules(candidate, current) { return true; } 
 
   _toNumber(v) { return v instanceof Date ? v.getTime() : Number(v); }
 
@@ -123,7 +148,7 @@ class Collection {
       const current = obj[key];
       if (current === undefined) return false;
 
-      if (current instanceof Date) {
+      if (current instanceof Date) {            // совпадение по календарному дню
         const day = this._toDate(val);
         if (Number.isNaN(day.getTime()) || current.toDateString() !== day.toDateString()) return false;
       } else if (typeof current === 'string') {
@@ -141,6 +166,7 @@ class Collection {
     return true;
   }
 
+  /** фильтр + сортировка */
   _select(filterConfig) {
     if (!this._isPlainObject(filterConfig)) {
       this._fail('filterConfig должен быть объектом.');
@@ -166,7 +192,6 @@ class Collection {
   get lastError() { return this._lastError; }
 
   get size() { return this._objs.length; }
-
 
   getObjs(skip = 0, top = 10, filterConfig = {}) {
     if (!Number.isInteger(skip) || skip < 0) {
@@ -213,6 +238,7 @@ class Collection {
     if (this._findIndex(obj.id) !== -1) return this._fail(`Объект с id=${obj.id} уже существует.`);
     if (!this._checkRules(obj, null)) return false;
     this._objs.push(this._clone(obj));
+    this._autoSave();
     return true;
   }
 
@@ -244,6 +270,7 @@ class Collection {
 
     if (!this._checkRules(candidate, this._objs[index])) return false;
     this._objs[index] = candidate;
+    this._autoSave();
     return true;
   }
 
@@ -252,6 +279,7 @@ class Collection {
     const index = this._findIndex(id);
     if (index === -1) return this._fail(`Объект с id=${id} не найден.`);
     this._objs.splice(index, 1);
+    this._autoSave();
     return true;
   }
 
@@ -264,7 +292,38 @@ class Collection {
     return rejected;
   }
 
-  clear() { this._objs = []; }
+  clear() {
+    this._objs = [];
+    this._autoSave();
+  }
+
+  save() {
+    if (!this._storageKey) return false;
+    try {
+      localStorage.setItem(this._storageKey, JSON.stringify(this._objs));
+      return true;
+    } catch (e) {
+      console.warn('Не удалось сохранить данные в localStorage:', e);
+      return false;
+    }
+  }
+
+  restore() {
+    if (!this._storageKey) return false;
+    try {
+      const raw = localStorage.getItem(this._storageKey);
+      if (raw === null) return false;
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return false;
+      this._objs = [];
+      this._load(parsed.map(o => this._reviveDates(o)));
+      return true;
+    } catch (e) {
+      console.warn('Не удалось прочитать данные из localStorage:', e);
+      this._objs = [];
+      return false;
+    }
+  }
 
   generateId() {
     const nums = this._objs.map(o => Number(o.id)).filter(Number.isFinite);
@@ -281,8 +340,7 @@ class BookingCollection extends Collection {
     this._enforceLeadTime = true;
   }
 
-
-  _slotCount(hall, game, startAt, ignoreId) {
+    _slotCount(hall, game, startAt, ignoreId) {
     return this._objs.filter(o =>
       o.status === 'active' &&
       o.id !== ignoreId &&
@@ -291,7 +349,6 @@ class BookingCollection extends Collection {
       Math.abs(o.startAt - startAt) < SLOT_MS
     ).length;
   }
-
 
   isSlotFree(hall, game, startAt, ignoreId = null) {
     const h = HALLS.find(x => x.address === hall);
@@ -317,6 +374,7 @@ class BookingCollection extends Collection {
     return true;
   }
 
+  
   getFreeSlots({ game = '', hall = '', date = new Date(), sortBy = 'time' } = {}) {
     const day = this._toDate(date);
     if (Number.isNaN(day.getTime())) { this._fail('Некорректная дата.'); return []; }
@@ -348,6 +406,8 @@ class BookingCollection extends Collection {
     return result;
   }
 }
+
+
 class UserCollection extends Collection {
   get _schema() { return USER_SCHEMA; }
 
@@ -358,6 +418,7 @@ class UserCollection extends Collection {
     return true;
   }
 
+  /** поиск по телефону*/
   findByPhone(phone) {
     const d = _digits(phone);
     if (!d) return null;

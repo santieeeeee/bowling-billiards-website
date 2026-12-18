@@ -1,8 +1,9 @@
 'use strict';
 
-/* ---------- Справочники ---------- */
+
 const GAMES = ['Боулинг', 'Бильярд'];
 
+// сколько дорожек (боулинг) / столов (бильярд) в зале
 const HALLS = [
   { address: 'ул. Бобруйская, 9',    capacity: { 'Боулинг': 6, 'Бильярд': 4 } },
   { address: 'пр-т Победителей, 10', capacity: { 'Боулинг': 8, 'Бильярд': 5 } }
@@ -31,10 +32,9 @@ const _booking = (id, description, createdAt, author, game, hall, startAt,
     drinks,
     status
   };
-  if (photoLink) obj.photoLink = photoLink;
+  if (photoLink) obj.photoLink = photoLink; 
   return obj;
 };
-
 
 const _user = (id, fullName, phone, isVip, description, createdAt) => ({
   id,
@@ -45,6 +45,7 @@ const _user = (id, fullName, phone, isVip, description, createdAt) => ({
   phone,
   isVip
 });
+
 
 const _H1 = HALLS[0].address;
 const _H2 = HALLS[1].address;
@@ -79,6 +80,7 @@ const BOOKINGS = [
   _booking('21', 'Семейный турнир',            '2026-11-22T15:55:00', _A2, 'Бильярд', _H2, '2026-12-21T15:00:00', 4,  true,  false, 'active',    'images/billiards.jpg'),
   _booking('22', 'Рождество с друзьями',       '2026-11-23T19:45:00', _A1, 'Боулинг', _H1, '2026-12-24T19:00:00', 4,  false, true,  'active')
 ];
+
 
 const USERS = [
   _user('1',  'Старовойтов Илья Александрович', '+375 33 382-15-49', true,  'Постоянный клиент',  '2026-09-01T10:00:00'),
